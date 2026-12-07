@@ -2,6 +2,7 @@
   "name": "sam-seat-calculator",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "Illustrative one-page calculator for enterprise AI seat costs: tiers, volume breaks, proration and prepaid credits.",
   "type": "module",
   "scripts": {

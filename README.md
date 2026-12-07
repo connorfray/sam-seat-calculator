@@ -154,8 +154,12 @@ This repository has not been deployed. The steps above follow the Cloudflare Wor
 
 ## Authorship
 
-The code in this repository was written by Claude Code, an AI coding tool from Anthropic, under the direction of the repository owner, who set the requirements, chose the modeling rules and reviewed the result.
+The code in this repository was written by Claude Code, an AI coding tool from Anthropic, under the direction of Connor Fray, who set the requirements, chose the modeling rules and reviewed the result.
 
 ## Disclaimer
 
 This is a teaching and portfolio model. It is not pricing guidance, legal advice or financial advice, and it does not describe any real product or agreement.
+
+## License
+
+MIT, copyright Connor Fray. See [LICENSE](LICENSE).
