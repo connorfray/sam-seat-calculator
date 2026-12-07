@@ -1,0 +1,9 @@
+// Cloudflare Workers static assets config.
+// There is no Worker script: the built files in ./dist are served as they are.
+{
+	"name": "seat-cost-model",
+	"compatibility_date": "2026-12-01",
+	"assets": {
+		"directory": "./dist"
+	}
+}

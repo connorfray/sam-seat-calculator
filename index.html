@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Illustrative calculator for enterprise AI seat costs: tiers, volume breaks, mid-term proration and a prepaid usage-credit pool. All numbers are invented."
+    />
+    <title>Seat Cost Model: an illustrative enterprise AI seat calculator</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%231d4ed8'/%3E%3Cpath d='M3 12V8h2v4zm4 0V4h2v8zm4 0V6h2v6z' fill='%23fff'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <a class="skip" href="#results">Skip to results</a>
+    <header class="site-header">
+      <div class="wrap">
+        <h1>Seat Cost Model</h1>
+        <p class="lede">
+          What does an enterprise AI seat agreement cost over its term? Change the seats, prices,
+          volume breaks and usage credits, and see the result update as you type.
+        </p>
+        <p class="notice" role="note">
+          <strong>Illustrative model.</strong> Every number on this page is invented and editable.
+          Nothing is taken from a real vendor, price list or contract.
+        </p>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <section class="card" aria-labelledby="presets-h">
+        <h2 id="presets-h">Start from a scenario</h2>
+        <div id="presets" class="presets"></div>
+        <p id="preset-summary" class="muted" aria-live="polite"></p>
+      </section>
+
+      <div class="layout">
+        <section class="card inputs" aria-labelledby="inputs-h">
+          <h2 id="inputs-h">Inputs</h2>
+          <p class="jump"><a href="#results">Jump to results</a></p>
+          <form id="inputs" novalidate></form>
+        </section>
+
+        <div id="results" class="results" tabindex="-1">
+          <section class="card" aria-labelledby="summary-h">
+            <h2 id="summary-h">Summary</h2>
+            <div id="summary"></div>
+          </section>
+
+          <section class="card" aria-labelledby="cost-h">
+            <h2 id="cost-h">Cost by tier and year</h2>
+            <div id="cost"></div>
+          </section>
+
+          <section class="card" aria-labelledby="chart-h">
+            <h2 id="chart-h">Monthly bill over the term</h2>
+            <div id="chart"></div>
+          </section>
+
+          <section class="card" aria-labelledby="thresholds-h">
+            <h2 id="thresholds-h">Volume threshold effect</h2>
+            <p class="muted">
+              A break reprices every seat in the tier, so the bill can drop when a seat is added.
+              The last column shows the smallest seat count from which buying up to the break costs
+              less than staying put.
+            </p>
+            <div id="thresholds"></div>
+          </section>
+
+          <section class="card" aria-labelledby="recon-h">
+            <h2 id="recon-h">Prepaid credit reconciliation</h2>
+            <div id="recon"></div>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <footer class="wrap site-footer">
+      <p>
+        Illustrative model with invented numbers. Not pricing guidance and not advice. The code was
+        written by Claude Code under the direction of the repository owner. The math lives in one
+        module, <code>src/model.ts</code>, with unit tests.
+      </p>
+    </footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
