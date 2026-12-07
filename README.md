@@ -1,10 +1,14 @@
-# Seat Cost Model
+# SAM Seat Calculator
 
 A one-page calculator that answers a simple question: what does an enterprise AI seat agreement cost over its term, once volume breaks, mid-term seat additions and a prepaid usage-credit pool are taken into account?
 
-**This is an illustrative model.** Every number in it is an invented, editable default. No vendor names, no real price lists and no real contract terms appear anywhere in the code or on the page.
+**This is an illustrative model.** Every number in it is an invented, editable default. No real vendor names, no real price lists and no real contract terms appear anywhere in the code or on the page. Larkfield Group and Ostrava AI, which appear in the first preset, are fictional.
 
-![The calculator with the "Just under a break" scenario loaded](docs/screenshot-summary.jpg)
+The calculator is part of the SAM family, a set of linked software asset management demos that share one fictional company, Larkfield Group. It is the zero-install front door to the family: a single static page with nothing to set up. Its spending cap panel uses the same seat rules as the AI licensing view in SAM Runway, the family's renewals dashboard.
+
+![The calculator with the Larkfield Group scenario loaded](docs/screenshot-summary.jpg)
+
+![The spending cap panel](docs/screenshot-spending-cap.jpg)
 
 ![The monthly bill chart and the volume threshold table](docs/screenshot-chart.jpg)
 
@@ -17,15 +21,17 @@ You enter:
 - **Seats added mid-term**, with a start month and start day. The first, partial month is prorated.
 - **A prepaid usage-credit pool**, the usage in month 1, a monthly growth rate for usage, and a multiplier for usage beyond the pool.
 - **Term length** in months.
+- **Spending cap settings**: the cap, the percent of the cap that triggers a change order, the amount invoiced to date, seats already invoiced per tier, days left to term end, optional extra usage, and a waste check (seats on disabled accounts and people holding two licenses).
 
 You get:
 
+- A spending cap panel: monthly run rate, projected spend at term end, room under the cap, room before a change order, a flag when either runs out, and the cost that the waste check could recover.
 - Cost by tier and in total, for each contract year and for the full term.
 - The effect of each volume threshold: the monthly cost one seat below it, the monthly cost at it, and the break-even seat count from which buying up to the threshold is cheaper than staying put.
 - A month by month credit reconciliation: opening balance, usage, amount drawn from the pool, closing balance, overage billed, and the unused credit forfeited at term end.
 - One chart: the monthly bill over the term, stacked by tier, with usage overage on top.
 
-Three preset scenarios load with one click: a steady team that forfeits credit, a team sitting just under a price break, and a fast growing team that crosses a break and runs its credit pool dry.
+Four preset scenarios load with one click: Larkfield Group, the shared fictional company of the SAM family, then a steady team that forfeits credit, a team sitting just under a price break, and a fast growing team that crosses a break and runs its credit pool dry.
 
 ## How the model works, in plain language
 
@@ -35,9 +41,13 @@ Three preset scenarios load with one click: a steady team that forfeits credit, 
 
 **Prepaid credits draw down, then overage starts.** The pool is paid for up front. Each month, usage is taken out of the pool. Once the pool is empty, further usage is billed in the month it happens at the overage multiplier. If the term ends with credit still in the pool, that credit is lost. A pool that is too small costs overage, and a pool that is too large costs forfeited credit, so the reconciliation table shows which way a scenario leans.
 
+**The spending cap panel projects where spend will land.** It starts from what has been invoiced so far. Seats in use beyond the invoiced count are treated as added mid-term and billed upfront through the end of the term. Add any extra usage and you have the projection. Compare it with the cap, and with the lower point (for example 90% of the cap) where a change order has to be raised. If 50 seats at 24 a month are added with 200 days left, they cost 50 x 24 x (200 / 30.44) = 7,884.36.
+
 ## Assumptions
 
-These are the rules the model applies. Each one is marked with a `RULE:` comment in `src/model.ts`, so it can be changed in one place.
+The page holds two sets of rules that use different conventions on purpose. Each rule is marked with a `RULE:` comment in `src/model.ts`, so it can be changed in one place.
+
+### Cost model (volume breaks, monthly proration, prepaid credits)
 
 1. Volume breaks reprice all seats in the tier (a cliff, not a marginal band).
 2. The price for a month is set by the seat count at the end of that month. An addition that crosses a break reprices the whole tier for that entire month and all later months.
@@ -53,13 +63,40 @@ These are the rules the model applies. Each one is marked with a `RULE:` comment
 12. No tax, no discounts beyond the volume breaks, no price uplift at anniversaries, no currency conversion. The dollar sign is a stand-in for any currency.
 13. The term is limited to 120 months. The page allows up to 4 tiers, 5 breaks per tier and 6 additions per tier.
 
+### Spending cap projection (the SAM Runway seat rules)
+
+These live in their own section at the end of `src/model.ts` and do not change the cost model above.
+
+1. Monthly run rate is the sum over tiers of seats times monthly rate.
+2. Seats added mid-term are billed upfront through the term end, prorated from the day they are added: added seats x rate x (days from add date to term end / 30.44).
+3. Projection to term end is the amount invoiced to date, plus the upfront cost of seats added beyond the invoiced seat counts, plus optional extra usage.
+4. Room under the cap is the cap minus the projection. Room before a change order is the cap times the trigger percent, minus the projection. A flag is raised when either is negative. Landing exactly on a limit does not raise it.
+5. The waste check prices a seat on a disabled account at the average rate across all seats, because the input does not say which tier it is in. A person holding two licenses is assumed to keep the dearer one, so the recoverable license is priced at the lowest tier rate. Term-remaining cost is the monthly cost times days left / 30.44.
+6. One add date applies to all added seats. The same days figure is used as the time left in the term for the waste check.
+7. The monthly rate for a tier is the price it pays today for its starting seat count, which is the list price unless a volume break already applies.
+
+### Where the two conventions differ
+
+| Topic | Cost model | Spending cap projection |
+| --- | --- | --- |
+| Length of a month | 30 days | 30.44 days (average month) |
+| Seats added mid-term | Billed month by month, first month prorated | Billed once, upfront, through term end |
+| Volume breaks | Reprice the tier when crossed | Not applied to future months |
+| Prepaid credit pool | Drawn down, overage billed, remainder forfeited | Not included. Extra usage is a single optional amount |
+| Starting point | Day one of the term | What has been invoiced to date |
+
+### The Larkfield Group preset
+
+The tier names, monthly rates, seat counts, spending cap and change-order trigger come from the SAM family's shared demo company, copied into `src/company.ts`. The price breaks, credit pool, invoiced seat counts, invoiced amount, days left and waste counts are invented for this page only.
+
 ## Project layout
 
 | Path | What it holds |
 | --- | --- |
-| `src/model.ts` | All of the math. Pure functions, no page code. |
-| `src/model.test.ts` | Unit tests for thresholds, proration, overage, forfeiture and totals. |
-| `src/presets.ts` | The three preset scenarios, all invented. |
+| `src/model.ts` | All of the math. Pure functions, no page code. The spending cap projection is a separate section at the end. |
+| `src/model.test.ts` | Unit tests for thresholds, proration, overage, forfeiture, totals and the spending cap projection. |
+| `src/presets.ts` | The four preset scenarios, all invented. |
+| `src/company.ts` | The fictional company shared across the SAM family. |
 | `src/main.ts` | Page wiring: reads inputs, calls the model, draws the results. |
 | `src/chart.ts` | The stacked bar chart, drawn as SVG with no chart library. |
 | `src/style.css` | Styles. |
@@ -90,7 +127,7 @@ The site is plain static files, so the simplest current path on Cloudflare is a 
 
 ```jsonc
 {
-  "name": "seat-cost-model",
+  "name": "sam-seat-calculator",
   "compatibility_date": "2026-12-01",
   "assets": { "directory": "./dist" }
 }

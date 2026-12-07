@@ -7,7 +7,7 @@
       name="description"
       content="Illustrative calculator for enterprise AI seat costs: tiers, volume breaks, mid-term proration and a prepaid usage-credit pool. All numbers are invented."
     />
-    <title>Seat Cost Model: an illustrative enterprise AI seat calculator</title>
+    <title>SAM Seat Calculator: an illustrative enterprise AI seat calculator</title>
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%231d4ed8'/%3E%3Cpath d='M3 12V8h2v4zm4 0V4h2v8zm4 0V6h2v6z' fill='%23fff'/%3E%3C/svg%3E"
@@ -17,14 +17,15 @@
     <a class="skip" href="#results">Skip to results</a>
     <header class="site-header">
       <div class="wrap">
-        <h1>Seat Cost Model</h1>
+        <h1>SAM Seat Calculator</h1>
         <p class="lede">
           What does an enterprise AI seat agreement cost over its term? Change the seats, prices,
           volume breaks and usage credits, and see the result update as you type.
         </p>
         <p class="notice" role="note">
           <strong>Illustrative model.</strong> Every number on this page is invented and editable.
-          Nothing is taken from a real vendor, price list or contract.
+          Nothing is taken from a real vendor, price list or contract. Larkfield Group and Ostrava
+          AI are fictional.
         </p>
       </div>
     </header>
@@ -47,6 +48,15 @@
           <section class="card" aria-labelledby="summary-h">
             <h2 id="summary-h">Summary</h2>
             <div id="summary"></div>
+          </section>
+
+          <section class="card" aria-labelledby="cap-h">
+            <h2 id="cap-h">Spending cap</h2>
+            <p class="muted">
+              Where spend is heading by term end, measured against the agreement's spending cap and
+              the point where a change order is needed.
+            </p>
+            <div id="cap"></div>
           </section>
 
           <section class="card" aria-labelledby="cost-h">
@@ -80,7 +90,8 @@
     <footer class="wrap site-footer">
       <p>
         Illustrative model with invented numbers. Not pricing guidance and not advice. The code was
-        written by Claude Code under the direction of the repository owner. The math lives in one
+        written by Claude Code under the direction of the repository owner. Part of the SAM family of
+        software asset management demos. The math lives in one
         module, <code>src/model.ts</code>, with unit tests.
       </p>
     </footer>

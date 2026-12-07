@@ -38,6 +38,11 @@ export interface Tier {
   listPrice: number;
   breaks: PriceBreak[];
   additions: SeatAddition[];
+  /**
+   * Seats already covered by invoices. Only the spending cap projection at
+   * the bottom of this file reads it. When absent it equals `seats`.
+   */
+  invoicedSeats?: number;
 }
 
 export interface CreditPool {
@@ -442,5 +447,219 @@ export function calculate(scenario: Scenario): Result {
     totalByYear,
     total,
     averagePerYear: roundMoney((total / termMonths) * 12),
+  };
+}
+
+// ===========================================================================
+// Spending cap projection
+// ===========================================================================
+//
+// This part is separate from the cost model above and follows its own
+// conventions. It answers a different question: given what has been invoiced
+// so far, where will spend land by term end, and how much room is left under
+// the agreement's spending cap?
+//
+// It shares only two helpers with the model above (roundMoney, unitPriceFor).
+// The volume-break and prepaid-credit rules above are not used here.
+
+/** RULE: the projection prorates on an average month of 30.44 days. */
+export const AVERAGE_DAYS_PER_MONTH = 30.44;
+
+export interface CapSettings {
+  /** The most the agreement allows to be spent over the term. */
+  spendingCap: number;
+  /** A change order is needed once spend passes this percent of the cap. */
+  changeOrderTriggerPct: number;
+  /** Total of the invoices received so far. */
+  invoicedToDate: number;
+  /** Days from the day seats are added to the last day of the term. */
+  daysToTermEnd: number;
+  /** Optional extra usage expected before term end. */
+  extraUsage: number;
+  /** Waste check: seats assigned to accounts that are disabled. */
+  disabledAccountSeats: number;
+  /** Waste check: people who hold two licenses. */
+  duplicateLicenseHolders: number;
+}
+
+export interface ProjectionTier {
+  name: string;
+  /** Seats in use now. */
+  seats: number;
+  /** Seats already covered by invoices. */
+  invoicedSeats: number;
+  monthlyRate: number;
+}
+
+export interface ProjectionInput extends CapSettings {
+  tiers: ProjectionTier[];
+}
+
+export interface ProjectionTierResult {
+  name: string;
+  seats: number;
+  monthlyRate: number;
+  /** seats x monthly rate. */
+  monthlyCost: number;
+  /** Seats in use beyond the invoiced count. Never negative. */
+  addedSeats: number;
+  /** What the added seats cost, billed upfront through term end. */
+  addedSeatsCost: number;
+}
+
+export interface WasteCheck {
+  disabledAccountSeats: number;
+  duplicateLicenseHolders: number;
+  /** Rate used for a seat on a disabled account. */
+  disabledSeatRate: number;
+  /** Rate used for the spare license of a person who holds two. */
+  duplicateSeatRate: number;
+  /** Monthly cost that could be recovered. */
+  monthly: number;
+  /** The same cost over what is left of the term. */
+  termRemaining: number;
+}
+
+export interface ProjectionResult {
+  tiers: ProjectionTierResult[];
+  monthlyRunRate: number;
+  /** daysToTermEnd expressed in average months. */
+  monthsRemaining: number;
+  invoicedToDate: number;
+  addedSeatsCost: number;
+  extraUsage: number;
+  /** Projected spend at term end. */
+  projection: number;
+  spendingCap: number;
+  roomUnderCap: number;
+  /** cap x trigger percent. */
+  changeOrderThreshold: number;
+  roomBeforeChangeOrder: number;
+  /** True when the projection is above the cap. */
+  overCap: boolean;
+  /** True when the projection is above the change order threshold. */
+  changeOrderNeeded: boolean;
+  waste: WasteCheck;
+}
+
+/**
+ * RULE: seats added mid-term are billed upfront through the term end,
+ * prorated from the day they are added:
+ * added seats x monthly rate x (days from add date to term end / 30.44).
+ */
+export function addedSeatsUpfrontCost(
+  addedSeats: number,
+  monthlyRate: number,
+  daysToTermEnd: number,
+): number {
+  const months = amount(daysToTermEnd) / AVERAGE_DAYS_PER_MONTH;
+  return roundMoney(wholeNumber(addedSeats, 0) * amount(monthlyRate) * months);
+}
+
+/** RULE: monthly run rate = sum over tiers of seats x monthly rate. */
+export function monthlyRunRate(tiers: ProjectionTier[]): number {
+  return sum(tiers.map((t) => wholeNumber(t.seats, 0) * amount(t.monthlyRate)));
+}
+
+/**
+ * Seats and rates that could be recovered.
+ *
+ * RULE: a seat on a disabled account is priced at the average rate across
+ * all seats, because the check does not say which tier it sits in.
+ * RULE: a person with two licenses keeps the dearer one, so the license that
+ * can be recovered is priced at the lowest tier rate.
+ */
+export function wasteCheck(
+  tiers: ProjectionTier[],
+  disabledAccountSeats: number,
+  duplicateLicenseHolders: number,
+  daysToTermEnd: number,
+): WasteCheck {
+  const disabled = wholeNumber(disabledAccountSeats, 0);
+  const duplicates = wholeNumber(duplicateLicenseHolders, 0);
+  const totalSeats = tiers.reduce((a, t) => a + wholeNumber(t.seats, 0), 0);
+  const disabledSeatRate = totalSeats > 0 ? monthlyRunRate(tiers) / totalSeats : 0;
+  const rates = tiers.map((t) => amount(t.monthlyRate));
+  const duplicateSeatRate = rates.length > 0 ? Math.min(...rates) : 0;
+  const monthly = roundMoney(disabled * disabledSeatRate + duplicates * duplicateSeatRate);
+  const months = amount(daysToTermEnd) / AVERAGE_DAYS_PER_MONTH;
+  return {
+    disabledAccountSeats: disabled,
+    duplicateLicenseHolders: duplicates,
+    disabledSeatRate: roundMoney(disabledSeatRate),
+    duplicateSeatRate,
+    monthly,
+    termRemaining: roundMoney(monthly * months),
+  };
+}
+
+/**
+ * RULE: projection to term end = amount invoiced to date
+ *   + upfront cost of seats added beyond the invoiced seat counts
+ *   + optional extra usage.
+ * RULE: room under the cap = cap minus projection.
+ * RULE: room before a change order = cap x trigger percent minus projection.
+ * Either figure going negative raises its flag.
+ */
+export function projectSpend(input: ProjectionInput): ProjectionResult {
+  const days = amount(input.daysToTermEnd);
+  const tiers: ProjectionTierResult[] = input.tiers.map((t) => {
+    const seats = wholeNumber(t.seats, 0);
+    const monthlyRate = amount(t.monthlyRate);
+    const addedSeats = Math.max(0, seats - wholeNumber(t.invoicedSeats, 0));
+    return {
+      name: t.name,
+      seats,
+      monthlyRate,
+      monthlyCost: roundMoney(seats * monthlyRate),
+      addedSeats,
+      addedSeatsCost: addedSeatsUpfrontCost(addedSeats, monthlyRate, days),
+    };
+  });
+  const invoicedToDate = roundMoney(amount(input.invoicedToDate));
+  const extraUsage = roundMoney(amount(input.extraUsage));
+  const addedSeatsCost = sum(tiers.map((t) => t.addedSeatsCost));
+  const projection = roundMoney(invoicedToDate + addedSeatsCost + extraUsage);
+  const spendingCap = roundMoney(amount(input.spendingCap));
+  const triggerPct = Math.min(100, amount(input.changeOrderTriggerPct));
+  const changeOrderThreshold = roundMoney((spendingCap * triggerPct) / 100);
+  const roomUnderCap = roundMoney(spendingCap - projection);
+  const roomBeforeChangeOrder = roundMoney(changeOrderThreshold - projection);
+  return {
+    tiers,
+    monthlyRunRate: monthlyRunRate(input.tiers),
+    monthsRemaining: days / AVERAGE_DAYS_PER_MONTH,
+    invoicedToDate,
+    addedSeatsCost,
+    extraUsage,
+    projection,
+    spendingCap,
+    roomUnderCap,
+    changeOrderThreshold,
+    roomBeforeChangeOrder,
+    overCap: roomUnderCap < 0,
+    changeOrderNeeded: roomBeforeChangeOrder < 0,
+    waste: wasteCheck(
+      input.tiers,
+      input.disabledAccountSeats,
+      input.duplicateLicenseHolders,
+      days,
+    ),
+  };
+}
+
+/**
+ * Build the projection input from the calculator's own tiers. The monthly
+ * rate is the price the tier pays today for its starting seat count.
+ */
+export function projectionInput(scenario: Scenario, cap: CapSettings): ProjectionInput {
+  return {
+    ...cap,
+    tiers: scenario.tiers.map((t) => ({
+      name: t.name,
+      seats: t.seats,
+      invoicedSeats: t.invoicedSeats ?? t.seats,
+      monthlyRate: unitPriceFor(t.listPrice, t.breaks, wholeNumber(t.seats, 0)),
+    })),
   };
 }

@@ -1,5 +1,5 @@
 {
-  "name": "seat-cost-model",
+  "name": "sam-seat-calculator",
   "version": "0.1.0",
   "private": true,
   "description": "Illustrative one-page calculator for enterprise AI seat costs: tiers, volume breaks, proration and prepaid credits.",

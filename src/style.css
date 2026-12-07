@@ -426,3 +426,24 @@ tr.forfeit th {
     display: none;
   }
 }
+
+/* Spending cap panel */
+.stat.alert {
+  border: 2px solid var(--danger);
+  background: #fef2f2;
+}
+.stat.alert .stat-value,
+.stat.alert .stat-detail {
+  color: #991b1b;
+}
+.stat.alert .stat-detail {
+  font-weight: 600;
+}
+.callout.warn {
+  background: #fef2f2;
+  border-left-color: var(--danger);
+  font-weight: 600;
+}
+.stats {
+  margin-bottom: 12px;
+}

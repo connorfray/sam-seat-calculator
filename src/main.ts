@@ -1,8 +1,19 @@
 import "./style.css";
 import { createChart, type Series } from "./chart";
 import { money, num } from "./format";
-import { DAYS_PER_MONTH, MAX_TERM_MONTHS, calculate, type Result, type Scenario } from "./model";
-import { PRESETS, clonePreset } from "./presets";
+import {
+  AVERAGE_DAYS_PER_MONTH,
+  DAYS_PER_MONTH,
+  MAX_TERM_MONTHS,
+  calculate,
+  projectSpend,
+  projectionInput,
+  type CapSettings,
+  type ProjectionResult,
+  type Result,
+  type Scenario,
+} from "./model";
+import { PRESETS, cloneCap, clonePreset } from "./presets";
 
 /**
  * Page wiring only. No cost math happens in this file: it reads the inputs
@@ -17,6 +28,7 @@ const TIER_COLORS = ["#1d4ed8", "#0f766e", "#7c3aed", "#9d174d"];
 const OVERAGE_COLOR = "#b45309";
 
 let scenario: Scenario = clonePreset(PRESETS[0].id);
+let cap: CapSettings = cloneCap(PRESETS[0].id);
 let activePreset: string | null = PRESETS[0].id;
 let uid = 0;
 
@@ -113,6 +125,7 @@ function renderPresets(): void {
         preset.label,
         () => {
           scenario = clonePreset(preset.id);
+          cap = cloneCap(preset.id);
           activePreset = preset.id;
           renderPresets();
           renderInputs();
@@ -248,6 +261,20 @@ function renderInputs(): void {
             min: 0,
           }),
         ),
+        h(
+          "div",
+          { class: "row" },
+          numberField(
+            "Seats already invoiced",
+            () => tier.invoicedSeats ?? tier.seats,
+            (v) => (tier.invoicedSeats = v),
+            {
+              min: 0,
+              integer: true,
+              hint: "Used by the spending cap panel. Seats above this count are treated as added mid-term.",
+            },
+          ),
+        ),
         h("h3", {}, "Volume price breaks"),
         h("p", { class: "hint" }, "Reaching a break reprices every seat in the tier."),
         ...breakRows,
@@ -353,6 +380,66 @@ function renderInputs(): void {
     ),
   );
 
+  blocks.push(
+    h(
+      "fieldset",
+      {},
+      h("legend", {}, "Spending cap"),
+      h(
+        "div",
+        { class: "row" },
+        numberField("Spending cap", () => cap.spendingCap, (v) => (cap.spendingCap = v), { min: 0 }),
+        numberField(
+          "Change-order trigger (%)",
+          () => cap.changeOrderTriggerPct,
+          (v) => (cap.changeOrderTriggerPct = v),
+          { min: 0, max: 100 },
+        ),
+      ),
+      h(
+        "div",
+        { class: "row" },
+        numberField("Invoiced to date", () => cap.invoicedToDate, (v) => (cap.invoicedToDate = v), {
+          min: 0,
+        }),
+        numberField(
+          "Extra usage (optional)",
+          () => cap.extraUsage,
+          (v) => (cap.extraUsage = v),
+          { min: 0 },
+        ),
+      ),
+      numberField(
+        "Days from add date to term end",
+        () => cap.daysToTermEnd,
+        (v) => (cap.daysToTermEnd = v),
+        {
+          min: 0,
+          max: 3660,
+          integer: true,
+          hint: "Counted from the day the added seats start. Also used as the time left in the term for the waste check.",
+        },
+      ),
+      h("h3", {}, "Waste check"),
+      h(
+        "div",
+        { class: "row" },
+        numberField(
+          "Seats on disabled accounts",
+          () => cap.disabledAccountSeats,
+          (v) => (cap.disabledAccountSeats = v),
+          { min: 0, integer: true },
+        ),
+        numberField(
+          "People holding two licenses",
+          () => cap.duplicateLicenseHolders,
+          (v) => (cap.duplicateLicenseHolders = v),
+          { min: 0, integer: true },
+        ),
+      ),
+    ),
+  );
+
   form.replaceChildren(...blocks);
 }
 
@@ -387,10 +474,10 @@ function table(
   );
 }
 
-function stat(label: string, value: string, detail: string): HTMLElement {
+function stat(label: string, value: string, detail: string, alert = false): HTMLElement {
   return h(
     "div",
-    { class: "stat" },
+    { class: alert ? "stat alert" : "stat" },
     h("dt", {}, label),
     h("dd", {}, h("span", { class: "stat-value" }, value), h("span", { class: "stat-detail" }, detail)),
   );
@@ -561,11 +648,87 @@ function renderRecon(result: Result): void {
   );
 }
 
+function renderCap(p: ProjectionResult): void {
+  const days = Math.round(p.monthsRemaining * AVERAGE_DAYS_PER_MONTH);
+  const months = num(Math.round(p.monthsRemaining * 100) / 100);
+  const status = p.overCap
+    ? `Over the cap. The projection is ${money(-p.roomUnderCap)} above the spending cap of ${money(p.spendingCap)}.`
+    : p.changeOrderNeeded
+      ? `Change order needed. The projection is ${money(-p.roomBeforeChangeOrder)} past the change-order trigger of ${money(p.changeOrderThreshold)}, with ${money(p.roomUnderCap)} left under the cap.`
+      : `Within limits. The projection leaves ${money(p.roomBeforeChangeOrder)} before a change order and ${money(p.roomUnderCap)} under the cap.`;
+  const added = p.tiers.filter((t) => t.addedSeats > 0);
+  const w = p.waste;
+  byId("cap").replaceChildren(
+    h(
+      "p",
+      { class: p.overCap || p.changeOrderNeeded ? "callout warn" : "callout", role: "status" },
+      status,
+    ),
+    h(
+      "dl",
+      { class: "stats" },
+      stat("Monthly run rate", money(p.monthlyRunRate), "Seats times monthly rate, all tiers."),
+      stat(
+        "Projection to term end",
+        money(p.projection),
+        "Invoiced to date, plus added seats, plus extra usage.",
+      ),
+      stat(
+        "Room under the cap",
+        money(p.roomUnderCap),
+        p.overCap ? "Over the cap." : `Cap of ${money(p.spendingCap)} minus the projection.`,
+        p.overCap,
+      ),
+      stat(
+        "Room before a change order",
+        money(p.roomBeforeChangeOrder),
+        p.changeOrderNeeded
+          ? "Past the trigger. A change order is needed."
+          : `Trigger of ${money(p.changeOrderThreshold)} minus the projection.`,
+        p.changeOrderNeeded,
+      ),
+    ),
+    table(
+      "How the projection to term end is built",
+      ["Line", "Detail", "Amount"],
+      [
+        { cells: ["Invoiced to date", "", money(p.invoicedToDate)] },
+        ...added.map((t) => ({
+          cells: [
+            `${t.name || "Unnamed"} seats added`,
+            `${num(t.addedSeats)} seats x ${money(t.monthlyRate)} x ${months} months`,
+            money(t.addedSeatsCost),
+          ],
+        })),
+        ...(added.length === 0
+          ? [{ cells: ["Seats added", "No seats beyond the invoiced counts", money(0)] }]
+          : []),
+        { cells: ["Extra usage", "", money(p.extraUsage)] },
+      ],
+      [{ cells: ["Projection to term end", "", money(p.projection)] }],
+    ),
+    h("h3", {}, "Waste check"),
+    h(
+      "p",
+      {},
+      w.monthly > 0
+        ? `${num(w.disabledAccountSeats)} seats on disabled accounts and ${num(w.duplicateLicenseHolders)} people holding two licenses cost ${money(w.monthly)} a month. Recovering them would save ${money(w.termRemaining)} over the ${num(days)} days left in the term.`
+        : "No seats on disabled accounts and no duplicate licenses entered.",
+    ),
+    h(
+      "p",
+      { class: "muted small" },
+      `This panel uses its own rules. Added seats are billed upfront through term end on a ${AVERAGE_DAYS_PER_MONTH} day average month. A disabled-account seat is priced at the average rate across all seats (${money(w.disabledSeatRate)}), and a duplicate license at the lowest tier rate (${money(w.duplicateSeatRate)}). Volume breaks later in the term and the prepaid credit pool are not part of this projection.`,
+    ),
+  );
+}
+
 const chart = createChart(byId("chart"));
 
 function renderOutputs(): void {
   const result = calculate(scenario);
   renderSummary(result);
+  renderCap(projectSpend(projectionInput(scenario, cap)));
   renderCost(result);
   renderThresholds(result);
   renderRecon(result);

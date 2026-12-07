@@ -11,9 +11,16 @@ import {
   thresholdEffects,
   tierSchedule,
   unitPriceFor,
+  addedSeatsUpfrontCost,
+  monthlyRunRate,
+  projectSpend,
+  projectionInput,
+  wasteCheck,
+  type ProjectionInput,
   type Scenario,
   type Tier,
 } from "./model";
+import { COMPANY } from "./company";
 import { PRESETS } from "./presets";
 
 const breaks = [
@@ -289,5 +296,133 @@ describe("totals", () => {
     });
     expect(r.termMonths).toBe(1);
     expect(r.total).toBe(0);
+  });
+});
+
+describe("spending cap projection", () => {
+  const tiers = [
+    { name: "Standard", seats: 100, invoicedSeats: 90, monthlyRate: 24 },
+    { name: "Premium", seats: 20, invoicedSeats: 20, monthlyRate: 60 },
+  ];
+  function input(overrides: Partial<ProjectionInput> = {}): ProjectionInput {
+    return {
+      tiers,
+      spendingCap: 50000,
+      changeOrderTriggerPct: 90,
+      invoicedToDate: 40000,
+      daysToTermEnd: 304.4,
+      extraUsage: 0,
+      disabledAccountSeats: 0,
+      duplicateLicenseHolders: 0,
+      ...overrides,
+    };
+  }
+
+  it("adds seats times rate across tiers for the monthly run rate", () => {
+    expect(monthlyRunRate(tiers)).toBe(100 * 24 + 20 * 60);
+    expect(projectSpend(input()).monthlyRunRate).toBe(3600);
+  });
+
+  it("bills added seats upfront through term end on a 30.44 day month", () => {
+    // 304.4 days is exactly 10 average months.
+    expect(addedSeatsUpfrontCost(10, 24, 304.4)).toBe(2400);
+    expect(addedSeatsUpfrontCost(10, 24, 30.44)).toBe(240);
+    expect(addedSeatsUpfrontCost(5, 60, 100)).toBe(985.55);
+    expect(addedSeatsUpfrontCost(10, 24, 0)).toBe(0);
+  });
+
+  it("counts only seats beyond the invoiced seat count as added", () => {
+    const r = projectSpend(input());
+    expect(r.tiers.map((t) => t.addedSeats)).toEqual([10, 0]);
+    expect(r.addedSeatsCost).toBe(2400);
+    const fewer = projectSpend(
+      input({ tiers: [{ name: "S", seats: 80, invoicedSeats: 90, monthlyRate: 24 }] }),
+    );
+    expect(fewer.tiers[0].addedSeats).toBe(0);
+    expect(fewer.addedSeatsCost).toBe(0);
+  });
+
+  it("projects invoiced to date plus added seats plus extra usage", () => {
+    expect(projectSpend(input()).projection).toBe(42400);
+    expect(projectSpend(input({ extraUsage: 1500 })).projection).toBe(43900);
+  });
+
+  it("reports room under the cap and before a change order", () => {
+    const r = projectSpend(input());
+    expect(r.roomUnderCap).toBe(7600);
+    expect(r.changeOrderThreshold).toBe(45000);
+    expect(r.roomBeforeChangeOrder).toBe(2600);
+    expect(r.overCap).toBe(false);
+    expect(r.changeOrderNeeded).toBe(false);
+  });
+
+  it("flags a change order before the cap itself is reached", () => {
+    const r = projectSpend(input({ extraUsage: 4000 }));
+    expect(r.projection).toBe(46400);
+    expect(r.roomBeforeChangeOrder).toBe(-1400);
+    expect(r.changeOrderNeeded).toBe(true);
+    expect(r.overCap).toBe(false);
+  });
+
+  it("flags both when the projection passes the cap", () => {
+    const r = projectSpend(input({ extraUsage: 8000 }));
+    expect(r.roomUnderCap).toBe(-400);
+    expect(r.overCap).toBe(true);
+    expect(r.changeOrderNeeded).toBe(true);
+  });
+
+  it("does not flag a projection that lands exactly on a limit", () => {
+    const r = projectSpend(input({ extraUsage: 2600 }));
+    expect(r.roomBeforeChangeOrder).toBe(0);
+    expect(r.changeOrderNeeded).toBe(false);
+  });
+
+  it("prices waste: disabled seats at the average rate, duplicates at the lowest", () => {
+    const w = wasteCheck(tiers, 6, 4, 304.4);
+    // Average rate is 3600 / 120 seats = 30. Lowest tier rate is 24.
+    expect(w.disabledSeatRate).toBe(30);
+    expect(w.duplicateSeatRate).toBe(24);
+    expect(w.monthly).toBe(6 * 30 + 4 * 24);
+    expect(w.termRemaining).toBe(2760);
+    expect(wasteCheck([], 5, 5, 100).monthly).toBe(0);
+  });
+
+  it("takes rates from the calculator tiers, after any volume break", () => {
+    const scenario: Scenario = {
+      termMonths: 12,
+      tiers: [tier({ seats: 260, invoicedSeats: 250 }), tier({ id: "b", seats: 10, breaks: [] })],
+      credits: { prepaid: 0, startUsage: 0, monthlyGrowthPct: 0, overageMultiplier: 1 },
+    };
+    const built = projectionInput(scenario, PRESETS[0].cap);
+    expect(built.tiers[0]).toMatchObject({ seats: 260, invoicedSeats: 250, monthlyRate: 27 });
+    // With no invoiced count given, every seat is treated as invoiced.
+    expect(built.tiers[1]).toMatchObject({ seats: 10, invoicedSeats: 10, monthlyRate: 30 });
+  });
+
+  it("matches the shared company figures in the first preset", () => {
+    const preset = PRESETS[0];
+    const license = COMPANY.aiSeatLicense;
+    expect(preset.label).toBe(COMPANY.name);
+    const r = projectSpend(projectionInput(preset.scenario, preset.cap));
+    expect(r.monthlyRunRate).toBe(1180 * 24 + 140 * 60);
+    expect(r.spendingCap).toBe(license.spendingCap);
+    expect(r.changeOrderThreshold).toBe(468000);
+    expect(r.tiers.map((t) => t.addedSeats)).toEqual([50, 12]);
+    expect(r.projection).toBe(roundMoney(417600 + 7884.36 + 4730.62));
+    expect(r.overCap).toBe(false);
+    expect(r.changeOrderNeeded).toBe(false);
+  });
+
+  it("survives nonsense input", () => {
+    const r = projectSpend(
+      input({
+        spendingCap: Number.NaN,
+        invoicedToDate: -5,
+        daysToTermEnd: Number.NaN,
+        changeOrderTriggerPct: 500,
+      }),
+    );
+    expect(r.projection).toBe(0);
+    expect(r.changeOrderThreshold).toBe(0);
   });
 });
