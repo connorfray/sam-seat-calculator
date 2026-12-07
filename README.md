@@ -2,6 +2,8 @@
 
 A one-page calculator that answers a simple question: what does an enterprise AI seat agreement cost over its term, once volume breaks, mid-term seat additions and a prepaid usage-credit pool are taken into account?
 
+**Try it live: https://sam-seat-calculator.cfray.workers.dev**
+
 **This is an illustrative model.** Every number in it is an invented, editable default. No real vendor names, no real price lists and no real contract terms appear anywhere in the code or on the page. Larkfield Group and Ostrava AI, which appear in the first preset, are fictional.
 
 The calculator is part of the SAM family, a set of linked software asset management demos that share one fictional company, Larkfield Group. It is the zero-install front door to the family: a single static page with nothing to set up. Its spending cap panel uses the same seat rules as the AI licensing view in SAM Runway, the family's renewals dashboard.
@@ -143,7 +145,7 @@ npx wrangler@latest deploy
 
 `wrangler deploy` uploads `dist/` and publishes the site on a `workers.dev` address. A custom domain can be attached afterwards in the Cloudflare dashboard. The `_headers` file is copied into `dist/` by the build and is applied by Cloudflare automatically.
 
-This repository has not been deployed. The steps above follow the Cloudflare Workers static assets documentation as of December 2026.
+The live copy at https://sam-seat-calculator.cfray.workers.dev was deployed with exactly these steps on 2026-12-07. The security headers in `_headers` (`nosniff`, `X-Frame-Options: DENY`, `no-referrer`) were checked on the live site after the deploy.
 
 ## Accessibility
 
